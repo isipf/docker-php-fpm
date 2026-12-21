@@ -28,3 +28,8 @@ xsl, zip, grpc
 ## Builds
 The image is rebuilt daily, but only published when the upstream `php:8.3-fpm`
 image has changed. A push to the `8.3` branch always triggers a build.
+
+Each build is pushed under two tags: `8.3`, which always points to the latest
+build, and `8.3-<UTC build time>` (for example `8.3-20261220-190000`), which
+never changes. Servers pull `8.3`; a fixed tag is used to pin a build or to
+roll back to an earlier one.

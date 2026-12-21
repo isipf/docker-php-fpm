@@ -1,7 +1,7 @@
 name: Build and publish
 
 # Rebuilds the image whenever the official PHP base image it is built from
-# changes, and pushes it to Docker Hub.
+# changes, and pushes it to Docker Hub as 8.3 and as 8.3-<UTC build time>.
 
 on:
   schedule:
@@ -75,10 +75,15 @@ jobs:
         env:
           BASE_DIGEST: ${{ steps.check.outputs.base_digest }}
         run: |
+          # Every build is also pushed under a fixed tag (8.3-<UTC build time>),
+          # so a server can pin a build or roll back to the previous one.
+          stamp=$(date -u +%Y%m%d-%H%M%S)
+          echo "stamp=$stamp"
           docker buildx build \
             --pull \
             --label "base.digest=$BASE_DIGEST" \
             --tag "$IMAGE" \
+            --tag "$IMAGE-$stamp" \
             --push \
             .
 
