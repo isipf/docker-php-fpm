@@ -1,0 +1,87 @@
+name: Build and publish
+
+# Rebuilds the image whenever the official PHP base image it is built from
+# changes, and pushes it to Docker Hub.
+
+on:
+  schedule:
+    # Daily at 19:00 UTC (09:00 in Tahiti), half an hour after isipf/php-apache
+    # so the two builds do not compete for the same self-hosted runner.
+    # GitHub may delay scheduled runs.
+    - cron: "0 19 * * *"
+  push:
+    branches: [8.3]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild even if the base image is unchanged
+        type: boolean
+        default: false
+
+# Never run two builds of the same branch at the same time.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: [self-hosted, svr1.local]
+    timeout-minutes: 180
+    env:
+      IMAGE: isipf/php-fpm:8.3
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Read the base image from the Dockerfile
+        run: echo "BASE_IMAGE=$(awk '/^FROM/ { print $2; exit }' Dockerfile)" >> "$GITHUB_ENV"
+
+      - name: Check whether the base image changed
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          # The digest of the upstream tag changes each time the PHP project
+          # republishes it. The digest used for the last build is stored as a
+          # label on our own published image.
+          upstream=$(docker buildx imagetools inspect "$BASE_IMAGE" --format '{{.Manifest.Digest}}')
+          published=$(scripts/image-label.py "$IMAGE" base.digest)
+          echo "upstream=$upstream"
+          echo "published=${published:-<none>}"
+
+          rebuild=false
+          if [ "$EVENT_NAME" != "schedule" ] || [ "$FORCE" = "true" ] || [ "$upstream" != "$published" ]; then
+            rebuild=true
+          fi
+          echo "rebuild=$rebuild"
+          echo "base_digest=$upstream" >> "$GITHUB_OUTPUT"
+          echo "rebuild=$rebuild" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to Docker Hub
+        if: steps.check.outputs.rebuild == 'true'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: echo "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+
+      - name: Build and push
+        if: steps.check.outputs.rebuild == 'true'
+        env:
+          BASE_DIGEST: ${{ steps.check.outputs.base_digest }}
+        run: |
+          docker buildx build \
+            --pull \
+            --label "base.digest=$BASE_DIGEST" \
+            --tag "$IMAGE" \
+            --push \
+            .
+
+      - name: Log out of Docker Hub
+        if: always() && steps.check.outputs.rebuild == 'true'
+        run: docker logout

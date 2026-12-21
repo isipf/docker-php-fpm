@@ -4,26 +4,20 @@ LABEL maintainer="dev@isi.pf"
 # Version: 8.3
 
 # Download script to install PHP extensions and dependencies
-ADD https://github.com/mlocati/docker-php-extension-installer/releases/latest/download/install-php-extensions /usr/local/bin/
-RUN chmod +x /usr/local/bin/install-php-extensions
+ADD --chmod=0755 https://github.com/mlocati/docker-php-extension-installer/releases/latest/download/install-php-extensions /usr/local/bin/
 
 # user1:1000 and user2:1001
-RUN set -o errexit -o nounset \
-    && echo "Adding u1000 user and group" \
-    && groupadd --system --gid 1000 u1000 \
-    && useradd --system --gid u1000 --uid 1000 --shell /bin/bash --create-home u1000 \
-    && echo "Adding u1001 user and group" \
-    && groupadd --system --gid 1001 u1001 \
-    && useradd --system --gid u1001 --uid 1001 --shell /bin/bash --create-home u1001
-
 RUN set -eux; \
+    groupadd --system --gid 1000 u1000; \
+    useradd --system --gid u1000 --uid 1000 --shell /bin/bash --create-home u1000; \
+    groupadd --system --gid 1001 u1001; \
+    useradd --system --gid u1001 --uid 1001 --shell /bin/bash --create-home u1001; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
        curl \
        git \
        zip unzip \
        libbrotli1 \
-       zlib1g-dev \
        msmtp \
        msmtp-mta \
        locales locales-all; \
@@ -70,7 +64,12 @@ RUN cd /opt \
 # Install WP-CLI
 RUN set -o errexit -o nounset \
     && echo "Install WP-CLI..." \
-    && curl  https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar -o /usr/bin/wp \
-    && chmod +x /usr/bin/wp \
+    && cd /opt \
+    && curl -fsSL https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar -o wp-cli.phar \
+    && curl -fsSL https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar.sha512 -o wp-cli.phar.sha512 \
+    && echo "$(cat wp-cli.phar.sha512)  wp-cli.phar" | sha512sum --check - \
+    && mv wp-cli.phar /usr/bin/wp \
+    && chmod 0755 /usr/bin/wp \
+    && rm wp-cli.phar.sha512 \
     && /usr/bin/wp --info
 
